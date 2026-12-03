@@ -35,7 +35,9 @@ prompt = sys.stdin.read()
 if (root / "mode").read_text() == "hold":
     child = subprocess.Popen([sys.executable, "-c", "import pathlib,time; p=pathlib.Path(" + repr(str(root / "heartbeat")) + "); exec('while True: p.write_text(str(time.time())); time.sleep(0.05)')"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    (root / "descendant-pid").write_text(str(child.pid))
+    pid_file = root / ("descendant-" + str(child.pid) + ".tmp")
+    pid_file.write_text(str(child.pid))
+    pid_file.replace(root / "descendant-pid")
 (root / "effects").open("a").write("one-dispatch\\n")
 (root / "runner-pid").write_text(str(os.getpid()))
 print(json.dumps({{"type":"thread.started","thread_id":"process-fixture"}}), flush=True)
