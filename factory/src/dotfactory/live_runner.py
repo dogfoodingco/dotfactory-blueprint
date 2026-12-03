@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from .ledger import SQLiteLedger, StaleAttempt
 from .resources import PreparationError, PreparedLaunch
 from .runner import RunnerNeedsAttention, RunnerResult
+from .runner_output import available_chunks
 from .skills import SkillResolutionError, verify_resolved_skill
 from .token_usage import normalize_token_usage
 
@@ -1760,17 +1761,12 @@ class LiveRunner:
                 )
                 if now - started_monotonic >= wall_seconds:
                     raise RunnerTimedOut("runner wall timeout expired")
-                if now - last_protocol_activity >= route.silence_timeout_seconds:
-                    raise RunnerTimedOut("runner silence timeout expired")
                 timeout = min(
                     0.25, wall_seconds - (now - started_monotonic),
                     route.silence_timeout_seconds - (now - last_protocol_activity),
                 )
-                for key, _mask in selector.select(timeout=max(0.0, timeout)):
-                    stream = str(key.data)
-                    data = os.read(key.fileobj.fileno(), 65536)
+                for stream, data in available_chunks(selector, max(0.0, timeout)):
                     if not data:
-                        selector.unregister(key.fileobj)
                         remainder = bytes(buffers[stream])
                         buffers[stream].clear()
                         if remainder:
@@ -1779,6 +1775,8 @@ class LiveRunner:
                             else:
                                 accept_stderr(remainder)
                         continue
+                    if stream == "stdout" and (buffers[stream] or data.strip()):
+                        last_protocol_activity = self.monotonic()
                     buffers[stream].extend(data)
                     while b"\n" in buffers[stream]:
                         line, _, rest = buffers[stream].partition(b"\n")
@@ -1802,6 +1800,8 @@ class LiveRunner:
                         buffers[stream].clear()
                 if process.poll() is not None and not selector.get_map():
                     break
+                if self.monotonic() - last_protocol_activity >= route.silence_timeout_seconds:
+                    raise RunnerTimedOut("runner silence timeout expired")
             exit_code = process.wait()
             if decoder:
                 decoder.finish()
