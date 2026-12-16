@@ -149,6 +149,8 @@ main() {
     check_claude_api
     check_omp_profiles
     check_harness_config
+    cp -R "$ROOT_DIR/../skills/prove-fix" "$TEST_ROOT/prove-fix"
+    /bin/bash "$TEST_ROOT/prove-fix/test.sh"
     printf 'PASS\n'
 }
 
